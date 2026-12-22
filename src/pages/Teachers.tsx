@@ -358,7 +358,7 @@ export const Teachers: React.FC = () => {
     e.preventDefault();
     setFormError(null);
 
-    if (!businessId || (!isSalaryAuthorized && (!canAddBranchTeacher || Boolean(editingId)))) {
+    if (!businessId || (!isSalaryAuthorized && !canAddBranchTeacher)) {
       setFormError('You are not authorized to modify teacher records.');
       return;
     }
@@ -372,21 +372,33 @@ export const Teachers: React.FC = () => {
     if (!isSalaryAuthorized) {
       setSubmitting(true);
       try {
-        const { error: createError } = await supabase.rpc('create_branch_teacher', {
-          p_business_id: businessId,
-          p_name: nameTrimmed,
-          p_role: formData.role.trim() || 'Teacher',
-        });
+        const { error: branchSaveError } = editingId
+          ? await supabase.rpc('update_branch_teacher', {
+              p_business_id: businessId,
+              p_teacher_id: editingId,
+              p_name: nameTrimmed,
+              p_role: formData.role.trim() || 'Teacher',
+            })
+          : await supabase.rpc('create_branch_teacher', {
+              p_business_id: businessId,
+              p_name: nameTrimmed,
+              p_role: formData.role.trim() || 'Teacher',
+            });
 
-        if (createError) {
-          console.error('Supabase error creating branch teacher:', {
-            message: createError.message,
-            details: createError.details,
-            hint: createError.hint,
-            code: createError.code,
-            fullError: createError,
+        if (branchSaveError) {
+          console.error(`Supabase error in ${editingId ? 'update_branch_teacher' : 'create_branch_teacher'}:`, {
+            message: branchSaveError.message,
+            details: branchSaveError.details,
+            hint: branchSaveError.hint,
+            code: branchSaveError.code,
+            fullError: branchSaveError,
           });
-          setFormError(createError.message || 'Unable to add teacher record. Please check your input.');
+          setFormError(
+            branchSaveError.message ||
+              (editingId
+                ? 'Unable to update teacher record. Please check your input.'
+                : 'Unable to add teacher record. Please check your input.')
+          );
           setSubmitting(false);
           return;
         }
@@ -395,9 +407,11 @@ export const Teachers: React.FC = () => {
         setSubmitting(false);
         setIsModalOpen(false);
         setSaveSuccess(
-          branchLabel
-            ? `Added ${nameTrimmed} to ${branchLabel} successfully.`
-            : `Added ${nameTrimmed} successfully.`
+          editingId
+            ? `Updated ${nameTrimmed} successfully.`
+            : branchLabel
+              ? `Added ${nameTrimmed} to ${branchLabel} successfully.`
+              : `Added ${nameTrimmed} successfully.`
         );
         fetchStaff();
       } catch (err: any) {
@@ -463,13 +477,18 @@ export const Teachers: React.FC = () => {
   };
 
   const handleEdit = (member: Staff) => {
-    if (!isSalaryAuthorized) return;
+    if (!canAddTeacher) return;
     setFormError(null);
     setSaveSuccess(null);
     setFormData({
-      name: member.name, role: member.role || '', phone: member.phone || '', 
-      salary_type: member.salary_type || 'Monthly', salary_amount: member.salary_amount || 0,
-      branch_ids: getAssignedBranchIds(member),
+      name: member.name,
+      role: member.role || '',
+      phone: isSalaryAuthorized ? (member.phone || '') : '',
+      salary_type: isSalaryAuthorized ? (member.salary_type || 'Monthly') : 'Monthly',
+      salary_amount: isSalaryAuthorized ? (member.salary_amount || 0) : 0,
+      branch_ids: isSalaryAuthorized
+        ? getAssignedBranchIds(member)
+        : (selectedBranchId ? [selectedBranchId] : []),
     });
     setEditingId(member.id);
     setIsModalOpen(true);
@@ -555,7 +574,7 @@ export const Teachers: React.FC = () => {
             {isSalaryAuthorized
               ? 'Manage your staff and instructors.'
               : canAddBranchTeacher
-                ? 'View and add teachers for your branch directory.'
+                ? 'View, add, and edit teachers for your branch directory.'
                 : 'View your branch teacher directory.'}
           </p>
         </div>
@@ -722,7 +741,7 @@ export const Teachers: React.FC = () => {
                 {isSalaryAuthorized && <th>Phone</th>}
                 {isSalaryAuthorized && <th>Salary Type</th>}
                 {isSalaryAuthorized && <th className="text-right">Monthly Amount</th>}
-                {isSalaryAuthorized && <th className="text-right">Actions</th>}
+                {canAddTeacher && <th className="text-right">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -770,7 +789,7 @@ export const Teachers: React.FC = () => {
                       {formatCurrency(s.salary_amount ?? 0)}
                     </td>
                   )}
-                  {isSalaryAuthorized && (
+                  {canAddTeacher && (
                     <td className="text-right">
                       <div className="action-buttons-group">
                         <button
@@ -780,16 +799,18 @@ export const Teachers: React.FC = () => {
                         >
                           <Edit2 size={16} />
                         </button>
-                        <button
-                          onClick={() => {
-                            setEntityToDelete({ id: s.id, name: s.name });
-                            setDeleteModalOpen(true);
-                          }}
-                          className="action-btn delete"
-                          title="Delete Teacher"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        {isSalaryAuthorized && (
+                          <button
+                            onClick={() => {
+                              setEntityToDelete({ id: s.id, name: s.name });
+                              setDeleteModalOpen(true);
+                            }}
+                            className="action-btn delete"
+                            title="Delete Teacher"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   )}
@@ -801,12 +822,14 @@ export const Teachers: React.FC = () => {
       )}
 
       {canAddTeacher && (
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId && isSalaryAuthorized ? `Edit ${t('teachers')}` : `Add New ${t('teachers')}`}>
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId ? `Edit ${t('teachers')}` : `Add New ${t('teachers')}`}>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <p className="text-xs text-muted -mt-1">
             {isSalaryAuthorized
               ? 'Enter staff details and salary configuration.'
-              : 'Add a teacher to your branch so you can assign them to classes. Salary details are managed separately by Admin.'}
+              : editingId
+                ? 'Update teacher name or role for your branch. Salary details are managed separately by Admin.'
+                : 'Add a teacher to your branch so you can assign them to classes. Salary details are managed separately by Admin.'}
           </p>
 
           {formError && (
@@ -869,7 +892,7 @@ export const Teachers: React.FC = () => {
                 <span>{selectedBranch?.name || getBranchName(staffBranchId) || 'Your Branch'}</span>
               </div>
               <p className="text-xs text-muted mt-1">
-                Automatically assigned to your branch.
+                {editingId ? 'Branch assignments are managed by Admin.' : 'Automatically assigned to your branch.'}
               </p>
             </div>
           )}
@@ -902,7 +925,7 @@ export const Teachers: React.FC = () => {
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 mt-4">
             <button type="button" onClick={() => setIsModalOpen(false)} className="btn btn-ghost w-full sm:w-auto" disabled={submitting}>Cancel</button>
             <button type="submit" className="btn btn-primary w-full sm:w-auto min-w-[120px]" disabled={submitting}>
-              {submitting ? 'Saving...' : (editingId && isSalaryAuthorized ? 'Update' : 'Create')}
+              {submitting ? 'Saving...' : (editingId ? 'Update' : 'Create')}
             </button>
           </div>
         </form>

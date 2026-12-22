@@ -141,23 +141,22 @@ assert(
 const pauhStaffHtml = renderTeachersPage({ userId: PAUH_STAFF_UID, role: 'Staff', staffBranchId: PAUH_BRANCH_ID });
 assert(pauhStaffHtml.includes('Add Teacher'), 'Pauh Jaya branch-assigned Staff sees Add Teacher button');
 assert(
-  pauhStaffHtml.includes('View and add teachers for your branch directory.'),
-  'Pauh Jaya branch-assigned Staff sees branch directory + add subtitle'
+  pauhStaffHtml.includes('View, add, and edit teachers for your branch directory.'),
+  'Pauh Jaya branch-assigned Staff sees branch directory + add/edit subtitle'
 );
 assert(
   !pauhStaffHtml.includes('Monthly Amount') &&
   !pauhStaffHtml.includes('Salary Type') &&
   !pauhStaffHtml.includes('Branch Assignments') &&
-  !pauhStaffHtml.includes('Edit Teacher') &&
   !pauhStaffHtml.includes('Delete Teacher'),
-  'Pauh Jaya Staff Teachers page exposes zero salary, multi-branch assignment, edit, or delete controls'
+  'Pauh Jaya Staff Teachers page exposes zero salary, multi-branch assignment, or delete controls'
 );
 
 const kelisaStaffHtml = renderTeachersPage({ userId: KELISA_STAFF_UID, role: 'Staff', staffBranchId: KELISA_BRANCH_ID });
 assert(kelisaStaffHtml.includes('Add Teacher'), 'Kelisa Emas branch-assigned Staff sees Add Teacher button');
 assert(
-  kelisaStaffHtml.includes('View and add teachers for your branch directory.'),
-  'Kelisa Emas branch-assigned Staff sees branch directory + add subtitle'
+  kelisaStaffHtml.includes('View, add, and edit teachers for your branch directory.'),
+  'Kelisa Emas branch-assigned Staff sees branch directory + add/edit subtitle'
 );
 assert(
   !kelisaStaffHtml.includes('Monthly Amount') &&
