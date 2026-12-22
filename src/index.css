@@ -50,6 +50,8 @@ body {
 .items-center { align-items: center; }
 .justify-between { justify-content: space-between; }
 .justify-center { justify-content: center; }
+.justify-end { justify-content: flex-end; }
+.mt-4 { margin-top: 1rem; }
 .gap-1 { gap: 0.25rem; }
 .gap-2 { gap: 0.5rem; }
 .gap-3 { gap: 0.75rem; }
@@ -188,6 +190,107 @@ body {
 .btn-ghost:hover {
   background-color: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.btn-danger {
+  background-color: var(--danger);
+  color: #FFFFFF;
+}
+
+.btn-danger:hover {
+  background-color: var(--danger-hover);
+}
+
+/* Modal Overlay & Dialog */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(2px);
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.modal-dialog {
+  background-color: #FFFFFF;
+  border-radius: 0.875rem;
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.18), 0 8px 10px -6px rgba(15, 23, 42, 0.1);
+  width: 100%;
+  max-width: 32rem;
+  max-height: 90vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+}
+
+.modal-dialog.modal-dialog-sm {
+  max-width: 28rem;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid #F3F4F6;
+  flex-shrink: 0;
+}
+
+.modal-header.modal-header-danger {
+  background-color: #FEF2F2;
+  border-bottom-color: #FEE2E2;
+}
+
+.modal-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #111827;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.modal-header-danger .modal-title {
+  color: #B91C1C;
+}
+
+.modal-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.375rem;
+  border-radius: 0.5rem;
+  border: none;
+  background: transparent;
+  color: #6B7280;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.modal-close-btn:hover {
+  background-color: #F3F4F6;
+  color: #111827;
+}
+
+.modal-header-danger .modal-close-btn {
+  color: #EF4444;
+}
+
+.modal-header-danger .modal-close-btn:hover {
+  background-color: #FEE2E2;
+  color: #B91C1C;
+}
+
+.modal-body {
+  padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
 }
 
 /* Forms */
@@ -342,7 +445,7 @@ h3 { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
 }
 
 .data-table th {
-  padding: 0.875rem 1.5rem;
+  padding: 0.75rem 1rem;
   font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
@@ -365,11 +468,29 @@ h3 { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
 }
 
 .data-table td {
-  padding: 1rem 1.5rem;
+  padding: 0.85rem 1rem;
   font-size: 0.875rem;
   color: #374151;
   white-space: nowrap;
   vertical-align: middle;
+}
+
+.data-table th.actions-col,
+.data-table td.actions-col {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background-color: #FFFFFF;
+  box-shadow: -6px 0 10px -6px rgba(15, 23, 42, 0.12);
+}
+
+.data-table thead th.actions-col {
+  background-color: #F9FAFB;
+  z-index: 3;
+}
+
+.data-table tbody tr:hover td.actions-col {
+  background-color: #F5F9FF;
 }
 
 .data-table td.primary-text {

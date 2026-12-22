@@ -60,49 +60,59 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[100] animate-in fade-in">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95">
-        <div className="flex items-center justify-between p-4 border-b border-gray-100 bg-red-50">
-          <h2 className="text-lg font-bold text-red-700 flex items-center gap-2">
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirm Deletion"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal-dialog modal-dialog-sm">
+        <div className="modal-header modal-header-danger">
+          <h2 className="modal-title">
             <AlertTriangle size={20} />
             Confirm Deletion
           </h2>
-          <button onClick={onClose} className="p-1 hover:bg-red-100 rounded-md text-red-500 transition-colors">
+          <button type="button" onClick={onClose} className="modal-close-btn" aria-label="Close modal">
             <X size={20} />
           </button>
         </div>
         
-        <div className="p-6">
-          <p className="text-gray-700 mb-4">
-            Are you sure you want to delete <span className="font-bold">{entityName}</span>?
+        <div className="modal-body">
+          <p className="text-secondary" style={{ marginBottom: '1rem' }}>
+            Are you sure you want to delete <strong>{entityName}</strong>?
           </p>
 
           {loading ? (
             <p className="text-sm text-muted">Analyzing impact...</p>
           ) : impact.length > 0 ? (
-            <div className="bg-yellow-50 border border-yellow-200 p-4 rounded-lg flex flex-col gap-2 mb-4">
-              <span className="text-sm font-bold text-yellow-800">Impact Analysis:</span>
-              <ul className="list-disc pl-5 text-sm text-yellow-700 flex flex-col gap-1">
+            <div style={{ backgroundColor: '#FEFCE8', border: '1px solid #FDE047', padding: '0.875rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem' }}>
+              <span className="text-sm" style={{ fontWeight: 700, color: '#854D0E', display: 'block', marginBottom: '0.35rem' }}>Impact Analysis:</span>
+              <ul style={{ paddingLeft: '1.25rem', fontSize: '0.875rem', color: '#A16207', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                 {impact.map((imp, i) => <li key={i}>{imp}</li>)}
               </ul>
             </div>
           ) : (
-            <p className="text-sm text-muted mb-4">This action will soft-delete the record. No financial history will be permanently lost.</p>
+            <p className="text-sm text-muted" style={{ marginBottom: '1rem' }}>This action will soft-delete the record. No financial history will be permanently lost.</p>
           )}
 
-          <div className="flex justify-end gap-2 mt-6">
+          <div className="flex justify-end gap-2 mt-4">
             <button
+              type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-md transition-colors"
+              className="btn btn-ghost"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={() => {
                 onConfirm();
                 onClose();
               }}
-              className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors flex items-center gap-2"
+              className="btn btn-danger"
             >
               <Trash2 size={16} />
               Yes, Archive Record

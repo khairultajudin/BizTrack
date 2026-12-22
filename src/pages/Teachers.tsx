@@ -741,7 +741,7 @@ export const Teachers: React.FC = () => {
                 {isSalaryAuthorized && <th>Phone</th>}
                 {isSalaryAuthorized && <th>Salary Type</th>}
                 {isSalaryAuthorized && <th className="text-right">Monthly Amount</th>}
-                {canAddTeacher && <th className="text-right">Actions</th>}
+                {canAddTeacher && <th className="text-right actions-col">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -790,7 +790,7 @@ export const Teachers: React.FC = () => {
                     </td>
                   )}
                   {canAddTeacher && (
-                    <td className="text-right">
+                    <td className="text-right actions-col">
                       <div className="action-buttons-group">
                         <button
                           onClick={() => handleEdit(s)}

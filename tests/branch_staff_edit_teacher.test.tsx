@@ -33,8 +33,8 @@ assert(
   'Teachers.tsx still has zero direct .from("staff") queries or mutations'
 );
 assert(
-  teachersSrc.includes('{canAddTeacher && <th className="text-right">Actions</th>}'),
-  'Teachers.tsx renders Actions header for authorized Admin and branch-assigned Staff'
+  teachersSrc.includes('{canAddTeacher && <th className="text-right actions-col">Actions</th>}'),
+  'Teachers.tsx renders sticky Actions header for authorized Admin and branch-assigned Staff'
 );
 assert(
   teachersSrc.includes('{isSalaryAuthorized && (\n                          <button') &&

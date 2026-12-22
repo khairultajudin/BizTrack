@@ -469,7 +469,7 @@ export const Students: React.FC = () => {
                 <th>Invoice Number</th>
                 <th>Payment Date</th>
                 <th>Status</th>
-                <th className="text-right">Actions</th>
+                <th className="text-right actions-col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -575,7 +575,7 @@ export const Students: React.FC = () => {
                         {c.status}
                       </span>
                     </td>
-                    <td className="text-right">
+                    <td className="text-right actions-col">
                       <div className="action-buttons-group">
                         <button
                           onClick={() => {

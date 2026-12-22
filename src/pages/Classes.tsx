@@ -300,7 +300,7 @@ export const Classes: React.FC = () => {
                 <th className="text-right">Monthly Fee</th>
                 <th>Capacity</th>
                 <th>Status</th>
-                <th className="text-right">Actions</th>
+                <th className="text-right actions-col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -327,7 +327,7 @@ export const Classes: React.FC = () => {
                       {g.status}
                     </span>
                   </td>
-                  <td className="text-right">
+                  <td className="text-right actions-col">
                     <div className="action-buttons-group">
                       <button
                         onClick={() => handleEdit(g)}
