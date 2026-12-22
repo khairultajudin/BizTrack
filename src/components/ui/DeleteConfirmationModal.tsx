@@ -40,8 +40,22 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
       }
 
       if (entityType === 'class') {
-        const { count } = await supabase.from('customers').select('*', { count: 'exact', head: true }).eq('assigned_group_id', entityId);
-        if (count && count > 0) impacts.push(`This will unassign ${count} active students from this class.`);
+        const { count: enrollCount, error: enrollErr } = await supabase
+          .from('customer_group_enrollments')
+          .select('*', { count: 'exact', head: true })
+          .eq('group_id', entityId);
+
+        let affectedStudents = enrollCount || 0;
+        if (enrollErr) {
+          const { count: legacyCount } = await supabase
+            .from('customers')
+            .select('*', { count: 'exact', head: true })
+            .eq('assigned_group_id', entityId);
+          affectedStudents = legacyCount || 0;
+        }
+        if (affectedStudents > 0) {
+          impacts.push(`This will unassign ${affectedStudents} active student${affectedStudents === 1 ? '' : 's'} from this class.`);
+        }
       }
 
       if (entityType === 'teacher') {

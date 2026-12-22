@@ -39,6 +39,24 @@ interface GroupOption {
   id: string;
   name: string;
   branch_id?: string | null;
+  monthly_fee?: number | null;
+  status?: string | null;
+}
+
+interface EnrollmentRow {
+  customer_id: string;
+  group_id: string;
+}
+
+export function getEnrolledGroupIds(
+  customer: Pick<Customer, 'id' | 'assigned_group_id'>,
+  enrollmentsByCustomer: Record<string, string[]>
+): string[] {
+  const enrolled = enrollmentsByCustomer[customer.id];
+  if (Array.isArray(enrolled) && enrolled.length > 0) {
+    return enrolled;
+  }
+  return customer.assigned_group_id ? [customer.assigned_group_id] : [];
 }
 
 interface StudentPaymentRecord {
@@ -63,6 +81,7 @@ export const Students: React.FC = () => {
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [groups, setGroups] = useState<GroupOption[]>([]);
+  const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
   const [payments, setPayments] = useState<StudentPaymentRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -75,7 +94,7 @@ export const Students: React.FC = () => {
   // Transfer Branch Modal State
   const [transferStudent, setTransferStudent] = useState<Customer | null>(null);
   const [transferTargetBranchId, setTransferTargetBranchId] = useState<string>('');
-  const [transferTargetClassId, setTransferTargetClassId] = useState<string>('');
+  const [transferTargetGroupIds, setTransferTargetGroupIds] = useState<string[]>([]);
   const [transferSubmitting, setTransferSubmitting] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
 
@@ -89,20 +108,28 @@ export const Students: React.FC = () => {
     phone: '',
     email: '',
     branch_id: '',
-    assigned_group_id: '',
+    group_ids: [] as string[],
     monthly_fee: 0,
     status: 'Active',
   });
 
   const fetchData = useCallback(async () => {
     if (!businessId) return;
-    const [customersRes, groupsRes, paymentsRes] = await Promise.all([
+    const [customersRes, groupsRes, enrollmentsRes, paymentsRes] = await Promise.all([
       supabase
         .from('customers')
         .select('*, groups(name, branch_id), branches(name)')
         .eq('business_id', businessId)
         .order('created_at', { ascending: false }),
-      supabase.from('groups').select('id, name, branch_id').eq('business_id', businessId),
+      supabase
+        .from('groups')
+        .select('id, name, branch_id, monthly_fee, status')
+        .eq('business_id', businessId)
+        .order('name', { ascending: true }),
+      supabase
+        .from('customer_group_enrollments')
+        .select('customer_id, group_id')
+        .eq('business_id', businessId),
       supabase
         .from('payments')
         .select('id, customer_id, branch_id, month, year, amount, payment_date, payment_method, status, reference_number, invoice_path, created_at')
@@ -113,6 +140,11 @@ export const Students: React.FC = () => {
 
     if (customersRes.data) setCustomers(customersRes.data);
     if (groupsRes.data) setGroups(groupsRes.data);
+    if (!enrollmentsRes.error && Array.isArray(enrollmentsRes.data)) {
+      setEnrollments(enrollmentsRes.data as EnrollmentRow[]);
+    } else {
+      setEnrollments([]);
+    }
     if (paymentsRes.data) setPayments(paymentsRes.data);
     setLoading(false);
   }, [businessId]);
@@ -120,6 +152,39 @@ export const Students: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  const groupsById = useMemo(() => {
+    const map: Record<string, GroupOption> = {};
+    for (const g of groups) {
+      map[g.id] = g;
+    }
+    return map;
+  }, [groups]);
+
+  const enrollmentsByCustomer = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const row of enrollments) {
+      if (!map[row.customer_id]) {
+        map[row.customer_id] = [];
+      }
+      if (!map[row.customer_id].includes(row.group_id)) {
+        map[row.customer_id].push(row.group_id);
+      }
+    }
+    return map;
+  }, [enrollments]);
+
+  const getCustomerClassNames = useCallback(
+    (customer: Customer): string[] => {
+      const ids = getEnrolledGroupIds(customer, enrollmentsByCustomer);
+      const names = ids
+        .map(id => groupsById[id]?.name)
+        .filter((name): name is string => Boolean(name));
+      if (names.length > 0) return names;
+      return customer.groups?.name ? [customer.groups.name] : [];
+    },
+    [enrollmentsByCustomer, groupsById]
+  );
 
   // Group payments by customer_id preserving chronological order (latest payment first)
   const paymentsByCustomer = useMemo(() => {
@@ -138,6 +203,34 @@ export const Students: React.FC = () => {
     if (!formData.branch_id) return groups;
     return groups.filter(g => !g.branch_id || g.branch_id === formData.branch_id);
   }, [groups, formData.branch_id]);
+
+  // Sum of selected classes' monthly fees (optional quick-apply hint)
+  const selectedClassesTotalFee = useMemo(() => {
+    return formData.group_ids.reduce((sum, gid) => {
+      const fee = Number(groupsById[gid]?.monthly_fee || 0);
+      return sum + (isNaN(fee) ? 0 : fee);
+    }, 0);
+  }, [formData.group_ids, groupsById]);
+
+  const toggleFormGroup = (groupId: string) => {
+    setFormError(null);
+    setFormData(prev => {
+      const exists = prev.group_ids.includes(groupId);
+      return {
+        ...prev,
+        group_ids: exists
+          ? prev.group_ids.filter(id => id !== groupId)
+          : [...prev.group_ids, groupId],
+      };
+    });
+  };
+
+  const toggleTransferGroup = (groupId: string) => {
+    setTransferError(null);
+    setTransferTargetGroupIds(prev =>
+      prev.includes(groupId) ? prev.filter(id => id !== groupId) : [...prev, groupId]
+    );
+  };
 
   // Classes available for transfer target branch
   const transferAvailableGroups = useMemo(() => {
@@ -188,15 +281,21 @@ export const Students: React.FC = () => {
     setSubmitting(true);
 
     const effectiveBranchId = formData.branch_id || selectedBranchId || staffBranchId || (activeBranches.length > 0 ? activeBranches[0].id : null);
+    const resolvedGroupIds = Array.from(
+      new Set(
+        formData.group_ids.filter(gid => {
+          const g = groupsById[gid];
+          if (!g) return false;
+          return !effectiveBranchId || !g.branch_id || g.branch_id === effectiveBranchId;
+        })
+      )
+    );
 
     const payload: Record<string, any> = {
       name: nameTrimmed,
       phone: formData.phone.trim() || null,
       email: formData.email.trim() || null,
-      assigned_group_id:
-        formData.assigned_group_id && formData.assigned_group_id !== 'none'
-          ? formData.assigned_group_id
-          : null,
+      assigned_group_id: resolvedGroupIds.length > 0 ? resolvedGroupIds[0] : null,
       monthly_fee: isNaN(Number(formData.monthly_fee)) ? 0 : Number(formData.monthly_fee),
       status: formData.status || 'Active',
       business_id: businessId,
@@ -208,6 +307,7 @@ export const Students: React.FC = () => {
 
     try {
       let saveError: any = null;
+      let savedCustomerId: string | null = editingId;
 
       if (editingId) {
         const { error } = await supabase
@@ -217,8 +317,13 @@ export const Students: React.FC = () => {
           .eq('business_id', businessId);
         saveError = error;
       } else {
-        const { error } = await supabase.from('customers').insert([payload]);
+        const { data: insertedRow, error } = await supabase
+          .from('customers')
+          .insert([payload])
+          .select('id')
+          .single();
         saveError = error;
+        savedCustomerId = insertedRow?.id ?? null;
       }
 
       if (saveError) {
@@ -232,6 +337,24 @@ export const Students: React.FC = () => {
         setFormError(saveError.message || 'Unable to save student record. Please check your input.');
         setSubmitting(false);
         return; // DO NOT close modal on error
+      }
+
+      if (savedCustomerId) {
+        const { error: enrollError } = await supabase.rpc('set_customer_group_enrollments', {
+          p_business_id: businessId,
+          p_customer_id: savedCustomerId,
+          p_group_ids: resolvedGroupIds,
+        });
+
+        if (enrollError) {
+          console.error('Supabase error syncing student class enrollments:', enrollError);
+          setFormError(
+            enrollError.message || 'Student saved, but class assignments could not be updated. Please try again.'
+          );
+          setSubmitting(false);
+          fetchData();
+          return;
+        }
       }
 
       setSubmitting(false);
@@ -251,7 +374,7 @@ export const Students: React.FC = () => {
       phone: customer.phone || '',
       email: customer.email || '',
       branch_id: customer.branch_id || selectedBranchId || staffBranchId || (activeBranches[0]?.id || ''),
-      assigned_group_id: customer.assigned_group_id || '',
+      group_ids: getEnrolledGroupIds(customer, enrollmentsByCustomer),
       monthly_fee: customer.monthly_fee || 0,
       status: customer.status || 'Active',
     });
@@ -265,7 +388,7 @@ export const Students: React.FC = () => {
     // Suggest the other active branch as default target
     const otherBranch = activeBranches.find(b => b.id !== customer.branch_id);
     setTransferTargetBranchId(otherBranch ? otherBranch.id : (activeBranches[0]?.id || ''));
-    setTransferTargetClassId('');
+    setTransferTargetGroupIds([]);
   };
 
   const handleTransferSubmit = async (e: React.FormEvent) => {
@@ -279,9 +402,10 @@ export const Students: React.FC = () => {
 
     setTransferSubmitting(true);
     try {
+      const resolvedTargetGroupIds = Array.from(new Set(transferTargetGroupIds.filter(Boolean)));
       const updatePayload: Record<string, any> = {
         branch_id: transferTargetBranchId,
-        assigned_group_id: transferTargetClassId && transferTargetClassId !== 'none' ? transferTargetClassId : null,
+        assigned_group_id: resolvedTargetGroupIds.length > 0 ? resolvedTargetGroupIds[0] : null,
       };
 
       const { error } = await supabase
@@ -293,6 +417,19 @@ export const Students: React.FC = () => {
       if (error) {
         setTransferError(error.message || 'Failed to transfer student.');
         setTransferSubmitting(false);
+        return;
+      }
+
+      const { error: enrollError } = await supabase.rpc('set_customer_group_enrollments', {
+        p_business_id: businessId,
+        p_customer_id: transferStudent.id,
+        p_group_ids: resolvedTargetGroupIds,
+      });
+
+      if (enrollError) {
+        setTransferError(enrollError.message || 'Student transferred, but class enrollments could not be synced.');
+        setTransferSubmitting(false);
+        fetchData();
         return;
       }
 
@@ -354,11 +491,13 @@ export const Students: React.FC = () => {
     const matchesInvoice = studentPayments.some(
       p => p.reference_number && p.reference_number.toLowerCase().includes(query)
     );
+    const classNames = getCustomerClassNames(c);
+    const matchesClass = classNames.some(name => name.toLowerCase().includes(query));
     const matchesSearch =
       c.name.toLowerCase().includes(query) ||
       (c.phone && c.phone.includes(searchQuery)) ||
       (c.email && c.email.toLowerCase().includes(query)) ||
-      (c.groups?.name && c.groups.name.toLowerCase().includes(query)) ||
+      matchesClass ||
       (c.branches?.name && c.branches.name.toLowerCase().includes(query)) ||
       matchesInvoice;
 
@@ -374,7 +513,7 @@ export const Students: React.FC = () => {
       phone: '',
       email: '',
       branch_id: initialBranchId,
-      assigned_group_id: '',
+      group_ids: [],
       monthly_fee: 0,
       status: 'Active',
     });
@@ -464,7 +603,7 @@ export const Students: React.FC = () => {
                 <th>Student</th>
                 {isMultiBranch && <th>Branch</th>}
                 <th>Contact</th>
-                <th>Class</th>
+                <th>Classes</th>
                 <th className="text-right">Monthly Fee</th>
                 <th>Invoice Number</th>
                 <th>Payment Date</th>
@@ -496,11 +635,21 @@ export const Students: React.FC = () => {
                       </div>
                     </td>
                     <td>
-                      {c.groups?.name ? (
-                        <span className="badge badge-blue">{c.groups.name}</span>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
+                      {(() => {
+                        const classNames = getCustomerClassNames(c);
+                        if (classNames.length === 0) {
+                          return <span className="text-muted">—</span>;
+                        }
+                        return (
+                          <div className="class-badges-wrap">
+                            {classNames.map(className => (
+                              <span key={className} className="badge badge-blue">
+                                {className}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="text-right primary-text">{formatCurrency(c.monthly_fee)}</td>
                     <td>
@@ -631,7 +780,7 @@ export const Students: React.FC = () => {
       >
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <p className="text-xs text-muted -mt-1">
-            Enter student details and optionally assign them to an existing class (e.g. Year 2).
+            Enter student details and assign them to one or more classes in this branch.
           </p>
 
           {formError && (
@@ -670,12 +819,14 @@ export const Students: React.FC = () => {
                 onChange={e => {
                   setFormError(null);
                   const newBranchId = e.target.value;
-                  // If class doesn't belong to the new branch, clear assigned class
-                  const isCurrentClassValid = availableGroups.some(g => g.id === formData.assigned_group_id && (!g.branch_id || g.branch_id === newBranchId));
+                  const validGroupIds = formData.group_ids.filter(gid => {
+                    const g = groupsById[gid];
+                    return g && (!g.branch_id || g.branch_id === newBranchId);
+                  });
                   setFormData({
                     ...formData,
                     branch_id: newBranchId,
-                    assigned_group_id: isCurrentClassValid ? formData.assigned_group_id : '',
+                    group_ids: validGroupIds,
                   });
                 }}
               >
@@ -723,22 +874,14 @@ export const Students: React.FC = () => {
           </div>
 
           <div className="input-group">
-            <label className="input-label">Assign to {t('classes')}</label>
-            <select
-              className="input bg-white text-base sm:text-sm"
-              value={formData.assigned_group_id}
-              onChange={e => {
-                setFormError(null);
-                setFormData({ ...formData, assigned_group_id: e.target.value });
-              }}
-            >
-              <option value="">-- None --</option>
-              {availableGroups.map(g => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
+            <div className="multi-select-header">
+              <label className="input-label">Assign to {t('classes')}</label>
+              <span className="text-xs text-muted">
+                {formData.group_ids.length === 0
+                  ? 'Unassigned'
+                  : `${formData.group_ids.length} class${formData.group_ids.length === 1 ? '' : 'es'} selected`}
+              </span>
+            </div>
             {availableGroups.length === 0 ? (
               <p className="text-xs text-amber-600 mt-1">
                 No active classes found for this branch. Create a class from the{' '}
@@ -748,12 +891,46 @@ export const Students: React.FC = () => {
                 >
                   Classes page
                 </a>{' '}
-                first, or leave as "-- None --".
+                first, or leave unassigned.
               </p>
             ) : (
-              <p className="text-xs text-muted mt-1">
-                Optional. You can leave as "-- None --" or select a class in this branch.
-              </p>
+              <>
+                <div className="multi-select-grid">
+                  {availableGroups.map(g => {
+                    const checked = formData.group_ids.includes(g.id);
+                    return (
+                      <label
+                        key={g.id}
+                        className={`multi-select-option${checked ? ' selected' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleFormGroup(g.id)}
+                        />
+                        <span>
+                          {g.name}
+                          {g.status === 'Archived' ? ' (Archived)' : ''}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-muted mt-1">
+                  Select one or more classes for this student, or leave unchecked to keep unassigned.
+                </p>
+                {selectedClassesTotalFee > 0 && selectedClassesTotalFee !== Number(formData.monthly_fee) && (
+                  <div>
+                    <button
+                      type="button"
+                      className="fee-hint-btn"
+                      onClick={() => setFormData(prev => ({ ...prev, monthly_fee: selectedClassesTotalFee }))}
+                    >
+                      Apply sum of selected classes ({formatCurrency(selectedClassesTotalFee)})
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -833,7 +1010,10 @@ export const Students: React.FC = () => {
 
             <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 text-xs text-gray-700 space-y-1">
               <div><strong className="text-gray-900">Current Branch:</strong> {transferStudent.branches?.name || 'Unassigned'}</div>
-              <div><strong className="text-gray-900">Current Class:</strong> {transferStudent.groups?.name || 'Unassigned'}</div>
+              <div>
+                <strong className="text-gray-900">Current Classes:</strong>{' '}
+                {getCustomerClassNames(transferStudent).join(', ') || 'Unassigned'}
+              </div>
             </div>
 
             <div className="input-group">
@@ -844,7 +1024,7 @@ export const Students: React.FC = () => {
                 value={transferTargetBranchId}
                 onChange={e => {
                   setTransferTargetBranchId(e.target.value);
-                  setTransferTargetClassId('');
+                  setTransferTargetGroupIds([]);
                 }}
               >
                 {activeBranches.map(b => (
@@ -856,21 +1036,40 @@ export const Students: React.FC = () => {
             </div>
 
             <div className="input-group">
-              <label className="input-label">New Class in Target Branch</label>
-              <select
-                className="input bg-white text-base sm:text-sm"
-                value={transferTargetClassId}
-                onChange={e => setTransferTargetClassId(e.target.value)}
-              >
-                <option value="">-- None (Clear Class Assignment) --</option>
-                {transferAvailableGroups.map(g => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
+              <div className="multi-select-header">
+                <label className="input-label">New Classes in Target Branch</label>
+                <span className="text-xs text-muted">
+                  {transferTargetGroupIds.length === 0
+                    ? 'Clear all classes'
+                    : `${transferTargetGroupIds.length} selected`}
+                </span>
+              </div>
+              {transferAvailableGroups.length === 0 ? (
+                <p className="text-xs text-muted mt-1">
+                  No classes available in the target branch. Student will be transferred as unassigned.
+                </p>
+              ) : (
+                <div className="multi-select-grid">
+                  {transferAvailableGroups.map(g => {
+                    const checked = transferTargetGroupIds.includes(g.id);
+                    return (
+                      <label
+                        key={g.id}
+                        className={`multi-select-option${checked ? ' selected' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTransferGroup(g.id)}
+                        />
+                        <span>{g.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
               <p className="text-xs text-muted mt-1">
-                Because classes are branch-isolated, the student's class must belong to the new branch or be unassigned.
+                Because classes are branch-isolated, previous branch classes will be cleared and replaced with your selection.
               </p>
             </div>
 
@@ -908,8 +1107,10 @@ export const Students: React.FC = () => {
           <div className="flex flex-col gap-4">
             <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 flex items-center justify-between text-xs text-gray-700">
               <div>
-                <span className="text-muted">Class:</span>{' '}
-                <span className="font-semibold">{historyStudent.groups?.name || 'Unassigned'}</span>
+                <span className="text-muted">Classes:</span>{' '}
+                <span className="font-semibold">
+                  {getCustomerClassNames(historyStudent).join(', ') || 'Unassigned'}
+                </span>
               </div>
               <div>
                 <span className="text-muted">Monthly Fee:</span>{' '}

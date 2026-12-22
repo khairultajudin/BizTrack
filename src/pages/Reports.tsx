@@ -103,7 +103,7 @@ export const Reports: React.FC = () => {
 
         let payQuery = supabase
           .from('payments')
-          .select('amount, month, status, customers(assigned_group_id, groups(teacher_id))')
+          .select('amount, month, status, customer_id, customers(assigned_group_id, groups(teacher_id))')
           .eq('business_id', businessId!)
           .eq('year', yearToFetch);
 
@@ -112,8 +112,16 @@ export const Reports: React.FC = () => {
         if (activeFilters.payment_status) payQuery = payQuery.eq('status', activeFilters.payment_status);
         else payQuery = payQuery.eq('status', 'Paid');
 
-        const [payRes, monthlyFinRes, reconRes] = await Promise.all([
+        const needsEnrollments = Boolean(activeFilters.class_id || activeFilters.teacher_id);
+
+        const [payRes, enrollmentsRes, monthlyFinRes, reconRes] = await Promise.all([
           payQuery,
+          needsEnrollments
+            ? supabase
+                .from('customer_group_enrollments')
+                .select('customer_id, group_id, groups(teacher_id)')
+                .eq('business_id', businessId!)
+            : Promise.resolve({ data: [], error: null }),
           shouldIncludeExpenses
             ? supabase.rpc('get_monthly_financial_summary', {
                 p_business_id: businessId!,
@@ -131,6 +139,19 @@ export const Reports: React.FC = () => {
         ]);
 
         const pay = unwrapSupabaseQuery(payRes, 'report payments');
+
+        const enrollmentsByCustomer: Record<string, { group_id: string; teacher_id: string | null }[]> = {};
+        if (!enrollmentsRes.error && Array.isArray(enrollmentsRes.data)) {
+          for (const row of enrollmentsRes.data as any[]) {
+            if (!enrollmentsByCustomer[row.customer_id]) {
+              enrollmentsByCustomer[row.customer_id] = [];
+            }
+            enrollmentsByCustomer[row.customer_id].push({
+              group_id: row.group_id,
+              teacher_id: row.groups?.teacher_id ?? null,
+            });
+          }
+        }
 
         const monthlyData: Record<string, { income: number; expense: number }> = {
           January: { income: 0, expense: 0 },
@@ -155,12 +176,21 @@ export const Reports: React.FC = () => {
         let isReconciled = true;
 
         (pay.data || []).forEach((p: any) => {
+          const customerEnrollments = p.customer_id ? enrollmentsByCustomer[p.customer_id] : undefined;
           let matches = true;
-          if (activeFilters.class_id && p.customers?.assigned_group_id !== activeFilters.class_id) {
-            matches = false;
+          if (activeFilters.class_id) {
+            if (customerEnrollments && customerEnrollments.length > 0) {
+              matches = customerEnrollments.some(e => e.group_id === activeFilters.class_id);
+            } else {
+              matches = p.customers?.assigned_group_id === activeFilters.class_id;
+            }
           }
-          if (activeFilters.teacher_id && p.customers?.groups?.teacher_id !== activeFilters.teacher_id) {
-            matches = false;
+          if (matches && activeFilters.teacher_id) {
+            if (customerEnrollments && customerEnrollments.length > 0) {
+              matches = customerEnrollments.some(e => e.teacher_id === activeFilters.teacher_id);
+            } else {
+              matches = p.customers?.groups?.teacher_id === activeFilters.teacher_id;
+            }
           }
           if (matches) {
             totalInc += Number(p.amount);
