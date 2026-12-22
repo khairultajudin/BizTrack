@@ -20,19 +20,50 @@ interface Staff {
   salary_amount?: number;
 }
 
+export function canStaffAddBranchTeacher({
+  role,
+  isMultiBranch,
+  staffBranchId,
+  branches,
+}: {
+  role: string | null | undefined;
+  isMultiBranch: boolean;
+  staffBranchId: string | null | undefined;
+  branches: { id: string; is_active?: boolean }[];
+}): boolean {
+  if (role !== 'Staff' || !isMultiBranch || !staffBranchId) {
+    return false;
+  }
+  return branches.some(b => b.id === staffBranchId && b.is_active !== false);
+}
+
 export function TeachersEmptyState({
   isSalaryAuthorized,
+  canAddBranchTeacher = false,
   onAddTeacher,
 }: {
   isSalaryAuthorized: boolean;
+  canAddBranchTeacher?: boolean;
   onAddTeacher?: () => void;
 }) {
-  if (!isSalaryAuthorized) {
+  if (!isSalaryAuthorized && !canAddBranchTeacher) {
     return (
       <EmptyState
         icon={GraduationCap}
         title="No teachers assigned"
         description="No teachers are currently assigned to your branch directory."
+      />
+    );
+  }
+
+  if (!isSalaryAuthorized && canAddBranchTeacher) {
+    return (
+      <EmptyState
+        icon={GraduationCap}
+        title="No teachers yet"
+        description="Add a teacher to your branch to start assigning them to classes and organizing students."
+        actionLabel="Add Teacher"
+        onAction={onAddTeacher}
       />
     );
   }
@@ -185,10 +216,17 @@ export async function executeTeachersFetch({
 
 export const Teachers: React.FC = () => {
   const { t } = useTemplate();
-  const { user, businessId, isSalaryAuthorized, loading: authLoading } = useAuth();
+  const { user, businessId, role, isSalaryAuthorized, loading: authLoading } = useAuth();
   const userId = user?.id ?? null;
-  const { branches, selectedBranchId, isMultiBranch } = useBranch();
+  const { branches, selectedBranchId, selectedBranch, isMultiBranch, staffBranchId } = useBranch();
   const fetchSeqRef = useRef(0);
+  const canAddBranchTeacher = canStaffAddBranchTeacher({
+    role,
+    isMultiBranch,
+    staffBranchId,
+    branches: branches || [],
+  });
+  const canAddTeacher = isSalaryAuthorized || canAddBranchTeacher;
   
   const [staff, setStaff] = useState<Staff[]>([]);
   const [unmappedPayments, setUnmappedPayments] = useState<HistoricalPayrollAuditRow[]>([]);
@@ -320,14 +358,53 @@ export const Teachers: React.FC = () => {
     e.preventDefault();
     setFormError(null);
 
-    if (!businessId || !isSalaryAuthorized) {
-      setFormError('You are not authorized to modify teacher salary records.');
+    if (!businessId || (!isSalaryAuthorized && (!canAddBranchTeacher || Boolean(editingId)))) {
+      setFormError('You are not authorized to modify teacher records.');
       return;
     }
 
     const nameTrimmed = formData.name.trim();
     if (!nameTrimmed) {
       setFormError('Teacher/Staff name is required.');
+      return;
+    }
+
+    if (!isSalaryAuthorized) {
+      setSubmitting(true);
+      try {
+        const { error: createError } = await supabase.rpc('create_branch_teacher', {
+          p_business_id: businessId,
+          p_name: nameTrimmed,
+          p_role: formData.role.trim() || 'Teacher',
+        });
+
+        if (createError) {
+          console.error('Supabase error creating branch teacher:', {
+            message: createError.message,
+            details: createError.details,
+            hint: createError.hint,
+            code: createError.code,
+            fullError: createError,
+          });
+          setFormError(createError.message || 'Unable to add teacher record. Please check your input.');
+          setSubmitting(false);
+          return;
+        }
+
+        const branchLabel = selectedBranch?.name || getBranchName(staffBranchId);
+        setSubmitting(false);
+        setIsModalOpen(false);
+        setSaveSuccess(
+          branchLabel
+            ? `Added ${nameTrimmed} to ${branchLabel} successfully.`
+            : `Added ${nameTrimmed} successfully.`
+        );
+        fetchStaff();
+      } catch (err: any) {
+        console.error('Unexpected error in branch teacher handleSubmit:', err);
+        setFormError(err.message || 'An unexpected error occurred while saving.');
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -386,6 +463,7 @@ export const Teachers: React.FC = () => {
   };
 
   const handleEdit = (member: Staff) => {
+    if (!isSalaryAuthorized) return;
     setFormError(null);
     setSaveSuccess(null);
     setFormData({
@@ -439,6 +517,7 @@ export const Teachers: React.FC = () => {
   });
 
   const openNewModal = () => {
+    if (!canAddTeacher) return;
     setFormError(null);
     setSaveSuccess(null);
     setFormData({
@@ -473,10 +552,14 @@ export const Teachers: React.FC = () => {
         <div>
           <h1>{t('teachers')}</h1>
           <p className="text-muted">
-            {isSalaryAuthorized ? 'Manage your staff and instructors.' : 'View your branch teacher directory.'}
+            {isSalaryAuthorized
+              ? 'Manage your staff and instructors.'
+              : canAddBranchTeacher
+                ? 'View and add teachers for your branch directory.'
+                : 'View your branch teacher directory.'}
           </p>
         </div>
-        {isSalaryAuthorized && (
+        {canAddTeacher && (
           <button onClick={openNewModal} className="btn btn-primary">
             <Plus size={18} /> Add Teacher
           </button>
@@ -580,7 +663,7 @@ export const Teachers: React.FC = () => {
       )}
 
       {/* Toolbar: Search */}
-      {saveSuccess && isSalaryAuthorized && (
+      {saveSuccess && canAddTeacher && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg text-sm flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
@@ -618,7 +701,11 @@ export const Teachers: React.FC = () => {
           <span>Loading teachers...</span>
         </div>
       ) : staff.length === 0 ? (
-        <TeachersEmptyState isSalaryAuthorized={isSalaryAuthorized} onAddTeacher={openNewModal} />
+        <TeachersEmptyState
+          isSalaryAuthorized={isSalaryAuthorized}
+          canAddBranchTeacher={canAddBranchTeacher}
+          onAddTeacher={openNewModal}
+        />
       ) : filteredStaff.length === 0 ? (
         <div className="card p-8 text-center text-gray-500">
           <p className="font-medium text-base text-gray-700">No matching teachers found</p>
@@ -713,9 +800,14 @@ export const Teachers: React.FC = () => {
         </div>
       )}
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId ? `Edit ${t('teachers')}` : `Add New ${t('teachers')}`}>
+      {canAddTeacher && (
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId && isSalaryAuthorized ? `Edit ${t('teachers')}` : `Add New ${t('teachers')}`}>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <p className="text-xs text-muted -mt-1">Enter staff details and salary configuration.</p>
+          <p className="text-xs text-muted -mt-1">
+            {isSalaryAuthorized
+              ? 'Enter staff details and salary configuration.'
+              : 'Add a teacher to your branch so you can assign them to classes. Salary details are managed separately by Admin.'}
+          </p>
 
           {formError && (
             <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm flex items-start gap-2.5">
@@ -769,38 +861,55 @@ export const Teachers: React.FC = () => {
               </p>
             </div>
           )}
+          {isMultiBranch && !isSalaryAuthorized && canAddBranchTeacher && (
+            <div className="input-group">
+              <label className="input-label">Assigned Branch</label>
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-indigo-200 bg-indigo-50/60 text-indigo-950 text-sm font-medium">
+                <Building2 size={15} className="text-indigo-600 flex-shrink-0" />
+                <span>{selectedBranch?.name || getBranchName(staffBranchId) || 'Your Branch'}</span>
+              </div>
+              <p className="text-xs text-muted mt-1">
+                Automatically assigned to your branch.
+              </p>
+            </div>
+          )}
           <div className="input-group">
             <label className="input-label">Role</label>
             <input type="text" className="input text-base sm:text-sm" value={formData.role} onChange={e => { setFormError(null); setFormData({...formData, role: e.target.value}); }} placeholder="e.g. Science Instructor" />
           </div>
-          <div className="input-group">
-            <label className="input-label">Phone</label>
-            <input type="text" className="input text-base sm:text-sm" value={formData.phone} onChange={e => { setFormError(null); setFormData({...formData, phone: e.target.value}); }} placeholder="e.g. 0123456789" />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="input-group">
-              <label className="input-label">Salary Type</label>
-              <select className="input bg-white text-base sm:text-sm" value={formData.salary_type} onChange={e => { setFormError(null); setFormData({...formData, salary_type: e.target.value}); }}>
-                <option value="Monthly">Monthly</option>
-                <option value="Hourly">Hourly</option>
-                <option value="Commission">Commission</option>
-              </select>
-            </div>
-            <div className="input-group">
-              <label className="input-label">Amount (RM)</label>
-              <input type="number" required min="0" step="any" className="input text-base sm:text-sm" value={formData.salary_amount} onChange={e => { setFormError(null); setFormData({...formData, salary_amount: Number(e.target.value)}); }} />
-            </div>
-          </div>
+          {isSalaryAuthorized && (
+            <>
+              <div className="input-group">
+                <label className="input-label">Phone</label>
+                <input type="text" className="input text-base sm:text-sm" value={formData.phone} onChange={e => { setFormError(null); setFormData({...formData, phone: e.target.value}); }} placeholder="e.g. 0123456789" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="input-group">
+                  <label className="input-label">Salary Type</label>
+                  <select className="input bg-white text-base sm:text-sm" value={formData.salary_type} onChange={e => { setFormError(null); setFormData({...formData, salary_type: e.target.value}); }}>
+                    <option value="Monthly">Monthly</option>
+                    <option value="Hourly">Hourly</option>
+                    <option value="Commission">Commission</option>
+                  </select>
+                </div>
+                <div className="input-group">
+                  <label className="input-label">Amount (RM)</label>
+                  <input type="number" required min="0" step="any" className="input text-base sm:text-sm" value={formData.salary_amount} onChange={e => { setFormError(null); setFormData({...formData, salary_amount: Number(e.target.value)}); }} />
+                </div>
+              </div>
+            </>
+          )}
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 mt-4">
             <button type="button" onClick={() => setIsModalOpen(false)} className="btn btn-ghost w-full sm:w-auto" disabled={submitting}>Cancel</button>
             <button type="submit" className="btn btn-primary w-full sm:w-auto min-w-[120px]" disabled={submitting}>
-              {submitting ? 'Saving...' : (editingId ? 'Update' : 'Create')}
+              {submitting ? 'Saving...' : (editingId && isSalaryAuthorized ? 'Update' : 'Create')}
             </button>
           </div>
         </form>
       </Modal>
+      )}
 
-      {entityToDelete && businessId && (
+      {isSalaryAuthorized && entityToDelete && businessId && (
         <DeleteConfirmationModal
           isOpen={deleteModalOpen}
           onClose={() => setDeleteModalOpen(false)}
